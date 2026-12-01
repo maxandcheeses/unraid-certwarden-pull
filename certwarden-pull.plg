@@ -1,0 +1,84 @@
+<?xml version="1.0" standalone="yes"?>
+
+<!DOCTYPE PLUGIN [
+<!ENTITY name      "certwarden-pull">
+<!ENTITY author    "Maxwell Luong">
+<!ENTITY version   "2026.12.01">
+<!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg">
+<!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
+<!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-certwarden-pull/releases/download/v&version;/&name;-&version;-noarch.txz">
+<!ENTITY pkgMD5    "05afe7b3bda62b284ba744c3e12e8b83">
+]>
+
+<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certificate" min="6.12.0">
+
+  <CHANGES>
+###&version;
+- Initial release of Cert Warden Pull, converted from the cert-pull User
+  Script. Pulls this server's certificate from Cert Warden over HTTPS with per-certificate API
+  keys, validates it (names, expiry, key match), installs it as the webGUI
+  certificate bundle only if it changed, and reloads nginx with automatic
+  rollback on failure.
+- Every setting is editable under Settings, User Utilities, Cert Warden Pull: Cert
+  Warden host, port, base path, optional pinned IP and CA file, server names,
+  certificate and key names, API keys, bundle path, nginx reload, minimum
+  validity, Unraid notifications and the schedule (disabled, daily, weekly
+  or a custom cron expression).
+- Test and Pull now buttons, installed-certificate status and recent log.
+- Show/hide toggle on the API key fields.
+- Own log file, /var/log/certwarden-pull.log, shown newest first on the
+  page with a Clear button. Entries still go to syslog.
+- On first install an existing /boot/config/cert-pull/cert-pull.conf is
+  imported automatically (the original file is left in place).
+- Command line: certwarden-pull run, test, status or setup.
+  </CHANGES>
+
+  <FILE Name="/boot/config/plugins/&name;/&name;-&version;-noarch.txz" Min="6.12.0">
+    <URL>&pkgURL;</URL>
+    <MD5>&pkgMD5;</MD5>
+  </FILE>
+
+  <FILE Run="/bin/bash">
+    <INLINE>
+set -e
+CFG=/boot/config/plugins/&name;/&name;.cfg
+OLD=/boot/config/cert-pull/cert-pull.conf
+
+# Remove older package versions left on the flash drive.
+find /boot/config/plugins/&name; -maxdepth 1 -name '&name;-*-noarch.txz' ! -name '&name;-&version;-noarch.txz' -delete
+
+upgradepkg --install-new --reinstall /boot/config/plugins/&name;/&name;-&version;-noarch.txz
+ln -sf /usr/local/emhttp/plugins/&name;/scripts/&name; /usr/local/sbin/&name;
+
+# One-time import of the old User Script config (a bash file written with printf %q).
+if [ ! -f "$CFG" ] &amp;&amp; [ -f "$OLD" ]; then
+  mkdir -p "$(dirname "$CFG")"
+  ( umask 077
+    . "$OLD"
+    for k in CW_HOST CW_PORT CW_IP NAMES CW_CERT CW_CERT_APIKEY CW_KEY CW_KEY_APIKEY; do
+      printf '%s="%s"\n' "$k" "${!k:-}"
+    done
+    echo 'SCHEDULE="disabled"'
+  ) > "$CFG"
+  chmod 600 "$CFG"
+  echo "Imported settings from $OLD (schedule left disabled - set it in Settings, Cert Warden Pull)"
+fi
+
+/usr/local/emhttp/plugins/&name;/scripts/&name; apply-schedule || true
+echo "&name; &version; installed - configure it in Settings, User Utilities, Cert Warden Pull"
+    </INLINE>
+  </FILE>
+
+  <FILE Run="/bin/bash" Method="remove">
+    <INLINE>
+removepkg &name;-&version;-noarch || true
+rm -f /usr/local/sbin/&name;
+rm -f /boot/config/plugins/&name;/&name;.cron /boot/config/plugins/&name;/*.txz
+/usr/local/sbin/update_cron || true
+# The config (with API keys) is kept so a reinstall picks it up; delete it with:
+#   rm -rf /boot/config/plugins/&name;
+echo "&name; removed (settings kept in /boot/config/plugins/&name;/&name;.cfg)"
+    </INLINE>
+  </FILE>
+
+</PLUGIN>

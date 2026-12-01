@@ -1,0 +1,93 @@
+# Cert Warden Pull (Unraid plugin: `certwarden-pull`)
+
+Pulls this server's TLS certificate from [Cert Warden](https://www.certwarden.com/) and installs it as
+the Unraid webGUI certificate. Converted from the `cert-pull` User Script.
+
+Every run:
+
+1. Downloads the certificate (with chain) and the private key **separately**, each with its own Cert
+   Warden API key, from `https://<host>:<port><base path>/api/v1/download/{certificates,privatekeys}/<name>`.
+   Only HTTPS is used. Cert Warden's certificate is verified against the host name, using the system
+   CAs or a CA file you choose. You can also pin the connection to an IP address.
+2. Validates it: it is a certificate, it covers **all** configured server names, it has at least
+   *N* hours of validity left, and the key matches it.
+3. Compares its fingerprint with the installed bundle. If they match, it stops.
+4. Writes cert + chain + key to the bundle file (default `/boot/config/ssl/certs/certificate_bundle.pem`)
+   and runs `rc.nginx reload`. If the reload fails, the previous bundle is restored.
+
+## Configuration
+
+Everything is set in **Settings → User Utilities → Cert Warden Pull**. Nothing is hardcoded:
+
+| Setting | Config key | Default |
+|---|---|---|
+| Cert Warden host name | `CW_HOST` | (required) |
+| HTTPS port | `CW_PORT` | `4055` |
+| Base path | `CW_PATH` | `/certwarden` |
+| Pin to IP | `CW_IP` | blank (use DNS) |
+| Custom CA file | `CW_CA_FILE` | blank (system CAs) |
+| Server name(s) | `NAMES` | (required) |
+| Certificate name / API key | `CW_CERT` / `CW_CERT_APIKEY` | (required) |
+| Private key name / API key | `CW_KEY` / `CW_KEY_APIKEY` | key name = certificate name |
+| Bundle file | `CERT_BUNDLE` | `/boot/config/ssl/certs/certificate_bundle.pem` |
+| Reload nginx | `RELOAD_NGINX` | `yes` |
+| Minimum validity (hours) | `MIN_VALID_HOURS` | `24` |
+| Unraid notifications | `NOTIFY` | `errors` (`all`, `none`) |
+| Schedule | `SCHEDULE` | `disabled`, or a 5-field cron expression |
+
+Settings are stored in `/boot/config/plugins/certwarden-pull/certwarden-pull.cfg` (mode 600, `KEY="value"` lines).
+The file is parsed, never sourced. Status responses never include the API keys. The eye button next to a key field shows it; on an empty field it fetches the saved key. Leave a key
+field blank to keep the saved key. The schedule is installed through Unraid's own plugin cron
+mechanism (`certwarden-pull.cron` + `update_cron`).
+
+Runs and tests are logged to `/var/log/certwarden-pull.log`, keeping the last 1000 lines. The file is in RAM, so it
+is cleared on reboot. The page shows it newest first, and **Clear** empties it. Every entry also goes to syslog
+(tag `certwarden-pull`), and Clear does not touch syslog.
+
+If `/boot/config/cert-pull/cert-pull.conf` exists from the old User Script, the first install
+imports it and leaves the original file in place.
+
+## Command line
+
+```
+certwarden-pull run              # fetch, validate, install if changed
+certwarden-pull test             # fetch + validate only
+certwarden-pull status           # summary (no secrets) + installed cert
+certwarden-pull setup            # interactive config (API keys read hidden)
+cat /var/log/certwarden-pull.log     # also in syslog, tag certwarden-pull
+```
+
+## Files
+
+```
+certwarden-pull.plg                    - plugin installer manifest
+build.sh                         - packages source/ into the .txz
+source/certwarden-pull/usr/local/emhttp/plugins/certwarden-pull/
+  CertWardenPull.page                  - Settings page (status, config, schedule, test/run, log)
+  include/exec.php               - status/save/test/run endpoint
+  scripts/certwarden-pull              - the puller (also linked as /usr/local/sbin/certwarden-pull)
+  README.md                      - shown on the Plugins page
+```
+
+## Build and release
+
+`./build.sh` builds `certwarden-pull-<version>-noarch.txz` and prints its MD5. Put that MD5 in `pkgMD5` in
+`certwarden-pull.plg`. The `.txz` is not committed (it is gitignored). It is attached to a GitHub Release
+tagged `v<version>`, which `pkgURL` points at.
+
+## Install
+
+**Plugins → Install Plugin**:
+```
+https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg
+```
+
+**Without GitHub:** copy the `.txz` to `/boot/config/plugins/certwarden-pull/` and the `.plg` anywhere
+on the server, then run `plugin install /path/to/certwarden-pull.plg`. The installer finds the package with
+the matching MD5 and does not download anything.
+
+## Uninstall
+
+Remove it from the Plugins page. This removes the package, the cron entry and the CLI link. Your
+settings stay in `/boot/config/plugins/certwarden-pull/certwarden-pull.cfg`, so a reinstall picks them up.
+Delete that folder to remove them too.

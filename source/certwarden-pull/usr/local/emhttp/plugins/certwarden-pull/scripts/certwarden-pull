@@ -1,0 +1,227 @@
+#!/bin/bash
+# certwarden-pull - fetch this server's certificate from Cert Warden (HTTPS API, per-cert API keys)
+# and install it as the Unraid webGUI certificate if it changed.
+#
+#   certwarden-pull run              fetch, validate, install if changed (used by the scheduled cron job)
+#   certwarden-pull test             fetch + validate only, install nothing
+#   certwarden-pull status           config summary (no secrets) + installed cert
+#   certwarden-pull setup            interactive config on the command line (API keys read hidden)
+#   certwarden-pull apply-schedule   (re)write the cron entry from SCHEDULE and reload cron
+#
+# Everything is set in the config file (Settings -> Cert Warden Pull in the webGUI, or `certwarden-pull setup`):
+#   /boot/config/plugins/certwarden-pull/certwarden-pull.cfg   (override with CERT_PULL_CONF)
+set -euo pipefail
+
+PLUGIN=certwarden-pull
+CONF=${CERT_PULL_CONF:-/boot/config/plugins/$PLUGIN/$PLUGIN.cfg}
+CRON_FILE=/boot/config/plugins/$PLUGIN/$PLUGIN.cron
+SELF=/usr/local/emhttp/plugins/$PLUGIN/scripts/$PLUGIN
+LOCK=/var/run/$PLUGIN.lock
+LOG_FILE=/var/log/$PLUGIN.log   # shown (and cleared) on the Settings page; entries also go to syslog
+LOG_MAX_LINES=1000
+
+# Every setting the config file may hold. Only these names are read; the file is parsed, never sourced.
+KEYS="CW_HOST CW_PORT CW_IP CW_PATH CW_CA_FILE NAMES CW_CERT CW_CERT_APIKEY CW_KEY CW_KEY_APIKEY
+      MIN_VALID_HOURS CERT_BUNDLE RELOAD_NGINX NOTIFY SCHEDULE"
+
+# Generic defaults only - nothing site-specific. Site values (host, IP, names, keys) have no default.
+CW_HOST="" CW_PORT=4055 CW_IP="" CW_PATH=/certwarden CW_CA_FILE=""
+NAMES="" CW_CERT="" CW_CERT_APIKEY="" CW_KEY="" CW_KEY_APIKEY=""
+MIN_VALID_HOURS=24 CERT_BUNDLE=/boot/config/ssl/certs/certificate_bundle.pem
+RELOAD_NGINX=yes NOTIFY=errors SCHEDULE="disabled"
+
+logq() {  # syslog + the plugin's own log file, no stdout
+  logger -t "$PLUGIN" -- "$*" 2>/dev/null || true
+  { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG_FILE"
+    if [ "$(wc -l < "$LOG_FILE")" -gt "$LOG_MAX_LINES" ]; then
+      tail -n "$LOG_MAX_LINES" "$LOG_FILE" > "$LOG_FILE.tmp" && mv -f "$LOG_FILE.tmp" "$LOG_FILE"
+    fi; } 2>/dev/null || true
+}
+log() { logq "$*"; echo "$*"; }
+
+notify() {  # level(normal|alert) subject description
+  local n=/usr/local/emhttp/webGui/scripts/notify
+  case $NOTIFY in none) return 0 ;; errors) [ "$1" = alert ] || return 0 ;; esac
+  [ -x "$n" ] && "$n" -e "Cert Warden Pull" -s "$2" -d "$3" -i "$1" >/dev/null 2>&1 || true
+}
+
+read_conf() {
+  local line k v
+  [ -f "$CONF" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ $line =~ ^[[:space:]]*([A-Z_]+)=(.*)$ ]] || continue
+    k=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
+    if [[ $v =~ ^\"(.*)\"$ ]] || [[ $v =~ ^\'(.*)\'$ ]]; then v=${BASH_REMATCH[1]}; fi
+    case " ${KEYS//[$'\n']/ } " in *" $k "*) printf -v "$k" '%s' "$v" ;; esac
+  done < "$CONF"
+  [ -n "$CW_KEY" ] || CW_KEY=$CW_CERT
+}
+
+conf_missing() {  # prints the required settings that are empty
+  local k miss=""
+  for k in CW_HOST CW_PORT NAMES CW_CERT CW_CERT_APIKEY CW_KEY_APIKEY; do [ -n "${!k}" ] || miss+=" $k"; done
+  echo "${miss# }"
+}
+
+require_conf() {
+  local miss; miss=$(conf_missing)
+  [ -z "$miss" ] || { log "ERROR not configured (missing: $miss) - use Settings -> Cert Warden Pull or: certwarden-pull setup"; exit 1; }
+}
+
+write_conf() {  # writes the current variables to $CONF (root-only)
+  local k new
+  for k in $KEYS; do
+    [[ ${!k} != *[$'"\n']* ]] || { echo "invalid character in $k"; return 1; }
+  done
+  mkdir -p "$(dirname "$CONF")"
+  new=$(umask 077; mktemp "$CONF.XXXXXX")
+  for k in $KEYS; do printf '%s="%s"\n' "$k" "${!k}"; done > "$new"
+  chmod 600 "$new"; mv -f "$new" "$CONF"
+}
+
+# download <type> <name> <apikey> <outfile> : HTTPS only, verified against CW_HOST, optionally pinned to CW_IP
+cw_get() {
+  local code url="https://$CW_HOST:$CW_PORT${CW_PATH%/}/api/v1/download/$1/$2"
+  local -a opt=(-s --proto '=https' --tlsv1.2 -m 30 -H "X-API-Key: $3" -o "$4" -w '%{http_code}')
+  [ -n "$CW_IP" ] && opt+=(--resolve "$CW_HOST:$CW_PORT:$CW_IP")
+  [ -n "$CW_CA_FILE" ] && opt+=(--cacert "$CW_CA_FILE")
+  code=$(curl "${opt[@]}" "$url") || { echo "Cert Warden unreachable or TLS failed ($url${CW_IP:+ via $CW_IP})"; return 1; }
+  [ "$code" = 200 ] || { echo "Cert Warden $1/$2 -> HTTP $code"; return 1; }
+}
+
+fetch_validate() {  # dir -> fullchain.pem + privkey.pem, validated
+  local d=$1 n san names
+  read -ra names <<<"$NAMES"   # no word-glob: names may be wildcards like *.example.com
+  cw_get certificates "$CW_CERT" "$CW_CERT_APIKEY" "$d/fullchain.pem" || return 1
+  cw_get privatekeys  "$CW_KEY"  "$CW_KEY_APIKEY"  "$d/privkey.pem"   || return 1
+  openssl x509 -in "$d/fullchain.pem" -noout 2>/dev/null || { echo "REJECT: not a certificate"; return 1; }
+  san=$(openssl x509 -in "$d/fullchain.pem" -noout -ext subjectAltName 2>/dev/null | tr ',' '\n' | sed 's/^[[:space:]]*//')
+  for n in "${names[@]}"; do
+    grep -qixF "DNS:$n" <<<"$san" || { echo "REJECT: cert does not cover $n"; return 1; }
+  done
+  openssl x509 -in "$d/fullchain.pem" -noout -checkend $((MIN_VALID_HOURS * 3600)) >/dev/null \
+    || { echo "REJECT: cert expires within ${MIN_VALID_HOURS}h"; return 1; }
+  [ "$(openssl x509 -in "$d/fullchain.pem" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$d/privkey.pem" -pubout 2>/dev/null | sha256sum)" ] \
+    || { echo "REJECT: key does not match cert"; return 1; }
+}
+
+install_cert() {  # dir
+  local d=$1 b=$CERT_BUNDLE
+  mkdir -p "$(dirname "$b")"
+  (umask 077; cat "$d/fullchain.pem" "$d/privkey.pem" > "$d/bundle.pem")
+  [ -f "$b" ] && cp -p "$b" "$b.prev"
+  cp "$d/bundle.pem" "$b.new" && chmod 600 "$b.new" && mv -f "$b.new" "$b"
+  [ "$RELOAD_NGINX" = yes ] || { rm -f "$b.prev"; return 0; }
+  if /etc/rc.d/rc.nginx reload >/dev/null 2>&1 && /etc/rc.d/rc.nginx status >/dev/null 2>&1; then
+    rm -f "$b.prev"
+  else
+    if [ -f "$b.prev" ]; then mv -f "$b.prev" "$b"; else rm -f "$b"; fi
+    /etc/rc.d/rc.nginx reload >/dev/null 2>&1 || true
+    echo "nginx reload failed with the new cert - previous state restored"; return 1
+  fi
+}
+
+TMPDIR_PULL=""
+cleanup() { [ -n "${TMPDIR_PULL:-}" ] && rm -rf "$TMPDIR_PULL"; return 0; }
+trap cleanup EXIT
+new_tmp() { TMPDIR_PULL=$(umask 077; mktemp -d); }
+
+take_lock() { exec 9>"$LOCK"; flock -n 9 || { echo "another certwarden-pull is running"; exit 1; }; }
+
+cmd_run() {
+  read_conf; require_conf; take_lock; new_tmp
+  local out fp
+  if ! out=$(fetch_validate "$TMPDIR_PULL"); then log "ERROR $out"; notify alert "Certificate pull failed" "$out"; exit 1; fi
+  fp=$(openssl x509 -in "$TMPDIR_PULL/fullchain.pem" -noout -fingerprint -sha256)
+  if [ -f "$CERT_BUNDLE" ] && [ "$(openssl x509 -in "$CERT_BUNDLE" -noout -fingerprint -sha256 2>/dev/null)" = "$fp" ]; then
+    log "unchanged $NAMES ($fp)"; exit 0
+  fi
+  if out=$(install_cert "$TMPDIR_PULL" 2>&1); then
+    out="installed $NAMES, $(openssl x509 -in "$TMPDIR_PULL/fullchain.pem" -noout -enddate), $fp"
+    log "$out"; notify normal "Certificate installed" "$out"
+  else
+    log "ERROR install: $out"; notify alert "Certificate install failed" "$out"; exit 1
+  fi
+}
+
+cmd_test() {
+  read_conf; require_conf; new_tmp
+  local out rc=0
+  if out=$(fetch_validate "$TMPDIR_PULL" 2>&1); then
+    echo "OK - certificate and key downloaded and verified (nothing installed)"
+    openssl x509 -in "$TMPDIR_PULL/fullchain.pem" -noout -subject -issuer -enddate | sed 's/^/  /'
+    logq "test OK $NAMES ($(openssl x509 -in "$TMPDIR_PULL/fullchain.pem" -noout -enddate))"
+  else echo "FAILED: $out"; logq "test FAILED $out"; rc=1; fi
+  cleanup   # explicit: also runs when called in a subshell, where the EXIT trap is not inherited
+  return $rc
+}
+
+cmd_status() {
+  read_conf
+  echo "certwarden-pull  config=$CONF"
+  local miss; miss=$(conf_missing)
+  if [ -n "$miss" ]; then echo "  not configured (missing: $miss)"
+  else echo "  Cert Warden: https://$CW_HOST:$CW_PORT${CW_PATH%/}${CW_IP:+ (pinned $CW_IP)}  cert=$CW_CERT key=$CW_KEY  names: $NAMES"; fi
+  echo "  schedule: $SCHEDULE   bundle: $CERT_BUNDLE   reload nginx: $RELOAD_NGINX   notify: $NOTIFY"
+  if [ -f "$CERT_BUNDLE" ]; then openssl x509 -in "$CERT_BUNDLE" -noout -subject -issuer -enddate | sed 's/^/  installed: /'
+  else echo "  installed: (none)"; fi
+}
+
+valid_cron() { [[ $1 =~ ^[0-9*/,-]+([[:space:]]+[0-9*/,-]+){4}$ ]]; }
+
+cmd_apply_schedule() {
+  read_conf
+  if [ "$SCHEDULE" != disabled ] && [ -n "$SCHEDULE" ] && [ -z "$(conf_missing)" ]; then
+    valid_cron "$SCHEDULE" || { echo "invalid cron schedule: $SCHEDULE"; exit 1; }
+    mkdir -p "$(dirname "$CRON_FILE")"
+    printf '# Generated certwarden-pull schedule:\n%s %s run >/dev/null 2>&1\n\n' "$SCHEDULE" "$SELF" > "$CRON_FILE"
+    echo "schedule: $SCHEDULE"
+  else
+    rm -f "$CRON_FILE"; echo "schedule: disabled"
+  fi
+  [ -x /usr/local/sbin/update_cron ] && /usr/local/sbin/update_cron
+  return 0
+}
+
+ask() {  # var prompt [hidden]
+  local a cur=${!1}
+  if [ -n "${3:-}" ]; then
+    read -r -s -p "  $2${cur:+ [keep current]}: " a; echo
+  else
+    read -r -p "  $2${cur:+ [$cur]}: " a
+  fi
+  [ -n "$a" ] && printf -v "$1" '%s' "$a"
+  return 0
+}
+
+cmd_setup() {
+  read_conf
+  echo "certwarden-pull setup - press Enter to keep the value in [brackets]"
+  ask CW_HOST "Cert Warden HTTPS host name (the name on its own certificate)"
+  ask CW_PORT "Cert Warden HTTPS port"
+  ask CW_PATH "Cert Warden base path"
+  ask CW_IP   "Pin connection to this IP (blank = use DNS; '-' clears)"; [ "$CW_IP" = - ] && CW_IP=""
+  ask NAMES   "Name(s) this server is reached as, space-separated"; NAMES=${NAMES,,}
+  ask CW_CERT "Cert Warden certificate name"
+  [ -n "$CW_KEY" ] || CW_KEY=$CW_CERT
+  ask CW_KEY  "Cert Warden private key name"
+  ask CW_CERT_APIKEY "Certificate API key (hidden)" hidden
+  ask CW_KEY_APIKEY  "Private key API key (hidden)" hidden
+  ask SCHEDULE "Cron schedule (5 fields, or 'disabled')"
+  [ "$SCHEDULE" = disabled ] || valid_cron "$SCHEDULE" || { echo "invalid cron schedule"; exit 1; }
+  local miss; miss=$(conf_missing)
+  [ -z "$miss" ] || { echo "missing: $miss - nothing saved"; exit 1; }
+  write_conf; echo "  saved $CONF (root-only)"
+  cmd_apply_schedule | sed 's/^/  /'
+  echo "  testing download..."
+  ( cmd_test ) | sed 's/^/  /' || true
+}
+
+case "${1:-}" in
+  run) cmd_run ;;
+  test) cmd_test ;;
+  status) cmd_status ;;
+  setup) cmd_setup ;;
+  apply-schedule) cmd_apply_schedule ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

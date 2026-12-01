@@ -1,0 +1,203 @@
+Menu="Utilities"
+Title="Cert Warden Pull"
+Icon="certificate"
+Markdown="false"
+---
+<?php
+/* Settings -> User Utilities -> Cert Warden Pull. All values come from / go to
+ * /boot/config/plugins/certwarden-pull/certwarden-pull.cfg through include/exec.php. */
+$cpCsrf = $var['csrf_token'] ?? '';
+?>
+<style>
+#certwarden-pull dl { margin: 0.4em 0; }
+#certwarden-pull .cp-help { color: #888; font-size: 0.9em; margin-left: 0.5em; }
+#certwarden-pull .cp-section { margin-top: 1.5em; padding-top: 0.5em; border-top: 1px solid rgba(128,128,128,0.3); font-weight: bold; }
+#certwarden-pull .cp-ok { color: #3c3; } #certwarden-pull .cp-warn { color: #e0a000; } #certwarden-pull .cp-bad { color: #e05d44; }
+#certwarden-pull pre { white-space: pre-wrap; font-size: 0.9em; max-height: 22em; overflow: auto;
+                 background: rgba(128,128,128,0.08); padding: 0.6em; border-radius: 4px; }
+#certwarden-pull input[type=text], #certwarden-pull input[type=password], #certwarden-pull input[type=number] { width: 340px; max-width: 100%; }
+#certwarden-pull .cp-pass { display: inline-flex; align-items: center; gap: 6px; }
+#certwarden-pull .cp-pass input { flex-shrink: 0; }
+#certwarden-pull .cp-pass-toggle { flex-shrink: 0; width: 18px; height: 18px; margin: 0; padding: 0; background: none; border: none;
+  cursor: pointer; opacity: 0.6; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+#certwarden-pull .cp-pass-toggle:hover, #certwarden-pull .cp-pass-toggle.on { opacity: 1; }
+#certwarden-pull #cp-time, #certwarden-pull #cp-weekday, #certwarden-pull #cp-cron { width: auto; }
+</style>
+
+<div id="certwarden-pull">
+<div class="cp-section">Status</div>
+<dl><dt>Installed certificate:</dt><dd id="cp-installed">loading...</dd></dl>
+<dl><dt>Schedule:</dt><dd id="cp-scheduled">-</dd></dl>
+<dl><dt>&nbsp;</dt><dd>
+  <input type="button" id="cp-test" value="Test (download + verify only)">
+  <input type="button" id="cp-run" value="Pull &amp; install now">
+</dd></dl>
+<pre id="cp-output" style="display:none"></pre>
+
+<form id="cp-form" onsubmit="return false">
+<div class="cp-section">Cert Warden</div>
+<dl><dt>Host name:</dt><dd><input type="text" name="CW_HOST" placeholder="certwarden.example.com">
+  <span class="cp-help">must match the name on Cert Warden's own HTTPS certificate</span></dd></dl>
+<dl><dt>HTTPS port:</dt><dd><input type="number" name="CW_PORT" min="1" max="65535"></dd></dl>
+<dl><dt>Base path:</dt><dd><input type="text" name="CW_PATH" placeholder="/certwarden">
+  <span class="cp-help">API is at https://host:port<i>base</i>/api/v1/...</span></dd></dl>
+<dl><dt>Pin to IP (optional):</dt><dd><input type="text" name="CW_IP" placeholder="blank = resolve via DNS">
+  <span class="cp-help">connect to this address; the certificate is still verified against the host name</span></dd></dl>
+<dl><dt>Custom CA file (optional):</dt><dd><input type="text" name="CW_CA_FILE" placeholder="blank = system CAs"></dd></dl>
+
+<div class="cp-section">This server's certificate</div>
+<dl><dt>Server name(s):</dt><dd><input type="text" name="NAMES" placeholder="unraid.example.com">
+  <span class="cp-help">space-separated; the certificate must cover all of them</span></dd></dl>
+<dl><dt>Certificate name:</dt><dd><input type="text" name="CW_CERT"></dd></dl>
+<dl><dt>Certificate API key:</dt><dd><span class="cp-pass"><input type="password" name="CW_CERT_APIKEY" autocomplete="new-password" spellcheck="false"><button type="button" class="cp-pass-toggle" title="Show/hide"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
+  <span class="cp-help" id="cp-CW_CERT_APIKEY-state"></span></dd></dl>
+<dl><dt>Private key name:</dt><dd><input type="text" name="CW_KEY" placeholder="blank = same as certificate name"></dd></dl>
+<dl><dt>Private key API key:</dt><dd><span class="cp-pass"><input type="password" name="CW_KEY_APIKEY" autocomplete="new-password" spellcheck="false"><button type="button" class="cp-pass-toggle" title="Show/hide"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
+  <span class="cp-help" id="cp-CW_KEY_APIKEY-state"></span></dd></dl>
+
+<div class="cp-section">Install</div>
+<dl><dt>Bundle file:</dt><dd><input type="text" name="CERT_BUNDLE">
+  <span class="cp-help">cert + chain + key are written here</span></dd></dl>
+<dl><dt>Reload nginx after install:</dt><dd><select name="RELOAD_NGINX">
+  <option value="yes">Yes (roll back if the reload fails)</option><option value="no">No</option></select></dd></dl>
+<dl><dt>Reject if valid for less than:</dt><dd><input type="number" name="MIN_VALID_HOURS" min="0" max="9999" style="width:6em"> hours</dd></dl>
+<dl><dt>Unraid notifications:</dt><dd><select name="NOTIFY">
+  <option value="errors">Errors only</option><option value="all">Errors and installs</option><option value="none">None</option></select></dd></dl>
+
+<div class="cp-section">Schedule</div>
+<dl><dt>Run:</dt><dd>
+  <select id="cp-mode">
+    <option value="disabled">Disabled</option><option value="daily">Daily</option>
+    <option value="weekly">Weekly</option><option value="custom">Custom (cron)</option>
+  </select>
+  <select id="cp-weekday">
+    <option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option>
+    <option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option>
+  </select>
+  <input type="time" id="cp-time">
+  <input type="text" id="cp-cron" placeholder="m h dom mon dow" style="width:12em">
+  <input type="hidden" name="SCHEDULE">
+</dd></dl>
+
+<dl><dt>&nbsp;</dt><dd><input type="button" id="cp-save" value="Apply"> <span id="cp-saved" class="cp-help"></span></dd></dl>
+</form>
+
+<div class="cp-section">Recent log
+  <input type="button" id="cp-clear-log" value="Clear" style="margin-left:1em;font-weight:normal"></div>
+<pre id="cp-log">-</pre>
+</div>
+
+<script>
+(function() {
+  var URL = '/plugins/certwarden-pull/include/exec.php', CSRF = <?= json_encode($cpCsrf) ?>;
+  var $f = $('#cp-form');
+  function esc(s) { return $('<div>').text(s == null ? '' : String(s)).html(); }
+
+  function scheduleToUi(s) {
+    var m = (s || '').trim().split(/\s+/), mode = 'custom';
+    if (!s || s === 'disabled') mode = 'disabled';
+    else if (m.length === 5 && /^\d+$/.test(m[0]) && /^\d+$/.test(m[1]) && m[2] === '*' && m[3] === '*') {
+      if (m[4] === '*') mode = 'daily'; else if (/^[0-6]$/.test(m[4])) { mode = 'weekly'; $('#cp-weekday').val(m[4]); }
+      if (mode !== 'custom') $('#cp-time').val(('0' + m[1]).slice(-2) + ':' + ('0' + m[0]).slice(-2));
+    }
+    $('#cp-mode').val(mode); $('#cp-cron').val(s === 'disabled' ? '' : s); modeChanged();
+  }
+  function uiToSchedule() {
+    var mode = $('#cp-mode').val(), t = ($('#cp-time').val() || '00:00').split(':');
+    var hm = parseInt(t[1], 10) + ' ' + parseInt(t[0], 10);
+    if (mode === 'daily') return hm + ' * * *';
+    if (mode === 'weekly') return hm + ' * * ' + $('#cp-weekday').val();
+    if (mode === 'custom') return $('#cp-cron').val().trim();
+    return 'disabled';
+  }
+  function modeChanged() {
+    var mode = $('#cp-mode').val();
+    $('#cp-time').toggle(mode === 'daily' || mode === 'weekly');
+    $('#cp-weekday').toggle(mode === 'weekly');
+    $('#cp-cron').toggle(mode === 'custom');
+  }
+  $('#cp-mode').on('change', function() {
+    if ($(this).val() === 'custom' && !$('#cp-cron').val()) $('#cp-cron').val(uiToSchedule());
+    if (!$('#cp-time').val()) $('#cp-time').val('04:40');
+    modeChanged();
+  });
+
+  function render(d, fillForm) {
+    var c = d.config, i = d.installed;
+    if (fillForm) {
+      $.each(c, function(k, v) { $f.find('[name=' + k + ']').not('[type=password]').val(v); });
+      scheduleToUi(c.SCHEDULE);
+    }
+    ['CW_CERT_APIKEY', 'CW_KEY_APIKEY'].forEach(function(k) {
+      $f.find('[name=' + k + ']').val('').attr('type', 'password').next('.cp-pass-toggle').removeClass('on');
+      $f.find('[name=' + k + ']').attr('placeholder', c[k + '_SET'] ? '(saved - leave blank to keep)' : 'required');
+      $('#cp-' + k + '-state').text(c[k + '_SET'] ? 'saved' : 'not set');
+    });
+    if (!i) $('#cp-installed').html('<span class="cp-warn">none at ' + esc(c.CERT_BUNDLE) + '</span>');
+    else if (i.error) $('#cp-installed').html('<span class="cp-bad">' + esc(i.error) + '</span>');
+    else {
+      var cls = i.daysLeft < 7 ? 'cp-bad' : i.daysLeft < 21 ? 'cp-warn' : 'cp-ok';
+      $('#cp-installed').html(esc(i.names.join(', ') || i.subject) + ' &middot; ' + esc(i.issuer) +
+        ' &middot; <span class="' + cls + '">expires ' + esc(i.notAfter) + ' (' + i.daysLeft + ' days)</span>');
+    }
+    $('#cp-scheduled').html(d.missing.length
+      ? '<span class="cp-warn">not configured - missing ' + esc(d.missing.join(', ')) + '</span>'
+      : d.scheduled ? '<span class="cp-ok">' + esc(c.SCHEDULE) + '</span>' : 'disabled (run manually)');
+    $('#cp-test, #cp-run').prop('disabled', d.missing.length > 0);
+    $('#cp-log').text(d.log.length ? d.log.slice().reverse().join('\n') : '(empty)');
+    $('#cp-clear-log').prop('disabled', !d.log.length);
+  }
+
+  function load() { $.getJSON(URL, {action: 'status'}, function(d) { render(d, true); }); }
+
+  function post(action, data, done) {
+    return $.ajax({url: URL, type: 'POST', dataType: 'json',
+      data: $.extend({action: action, csrf_token: CSRF}, data || {})})
+      .done(done)
+      .fail(function(x) { var e = (x.responseJSON && x.responseJSON.error) || x.statusText || 'request failed';
+        $('#cp-output').show().text('Error: ' + e); $('#cp-saved').text(''); });
+  }
+
+  // Show/hide an API key. If the field is empty but a key is saved, fetch the saved key to show it.
+  $f.on('click', '.cp-pass-toggle', function() {
+    var $b = $(this), $i = $b.prev('input');
+    if ($i.attr('type') === 'text') { $i.attr('type', 'password'); $b.removeClass('on'); return; }
+    function show() { $i.attr('type', 'text'); $b.addClass('on'); }
+    if ($i.val() !== '' || !/saved/.test($i.attr('placeholder') || '')) return show();
+    post('reveal', {}, function(d) { if (d[$i.attr('name')]) $i.val(d[$i.attr('name')]); show(); });
+  });
+
+  $('#cp-save').on('click', function() {
+    $f.find('[name=SCHEDULE]').val(uiToSchedule());
+    var data = {};
+    $.each($f.serializeArray(), function(_, o) { data[o.name] = o.value; });
+    var $b = $(this).prop('disabled', true);
+    $('#cp-saved').text('Saving...');
+    post('save', data, function(d) {
+      render(d, true);
+      $('#cp-saved').text('Saved. ' + (d.schedule && d.schedule.output ? d.schedule.output : ''));
+    }).always(function() { $b.prop('disabled', false); });
+  });
+
+  function runAction(action, label) {
+    var $o = $('#cp-output').show().text(label + '...');
+    $('#cp-test, #cp-run').prop('disabled', true);
+    post(action, {}, function(d) {
+      $o.html('<span class="' + (d.ok ? 'cp-ok' : 'cp-bad') + '">' + (d.ok ? 'OK' : 'FAILED') + '</span>\n' + esc(d.output));
+      render(d, false);
+    }).always(function() { $('#cp-test, #cp-run').prop('disabled', false); });
+  }
+  $('#cp-clear-log').on('click', function() {
+    var $b = $(this).prop('disabled', true);
+    post('clear-log', {}, function(d) { render(d, false); }).fail(function() { $b.prop('disabled', false); });
+  });
+  $('#cp-test').on('click', function() { runAction('test', 'Testing'); });
+  $('#cp-run').on('click', function() {
+    swal({title: 'Pull certificate now?', text: 'If Cert Warden has a newer certificate it is installed and nginx is reloaded (the page may briefly reconnect).',
+      type: 'warning', showCancelButton: true, confirmButtonText: 'Pull now', cancelButtonText: 'Cancel'},
+      function(ok) { if (ok) runAction('run', 'Pulling'); });
+  });
+
+  load();
+})();
+</script>
