@@ -114,3 +114,12 @@ and fails with "Primary script unknown" in `/var/log/nginx/error.log`. Open the 
 Releases are dated versions (`YYYY.MM.DD`, then `.1`, `.2` for more releases the same day). Follow
 `.claude/agents/release-manager.md`. Keep `version` in the `.plg` and `VERSION` in `build.sh` in step. Every
 version bump needs a CHANGES entry. Never force-push or rewrite tags.
+
+GitHub Actions (`.github/workflows/`):
+- `ci.yml` (push to main, pull requests): shellcheck, `php -l`, version check, build.
+- `release.yml` (tag `v*`): checks the tag matches both versions, builds with GNU tar, sets `pkgMD5` on
+  `main` if it differs, and publishes the Release with the `.txz` and `.plg`. A manual run is a dry run.
+- The release `.txz` must come from the workflow. `build.sh` is reproducible only with GNU tar
+  (sorted, fixed mtime from the commit, `xz -T1`), so a macOS build has a different MD5. Don't hand-set
+  `pkgMD5` for a release, and don't upload a local `.txz` over the workflow's.
+- Run the older shellcheck CI uses: it flags `A && B || C` (SC2015), which newer local versions may not.

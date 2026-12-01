@@ -30,8 +30,17 @@ EOF
 find "${SRC}" \( -name '._*' -o -name '.DS_Store' \) -delete
 
 rm -f "${PKG}"
-COPYFILE_DISABLE=1 tar --numeric-owner --owner=0 --group=0 --exclude='._*' --exclude='.DS_Store' \
-    -cJf "${PKG}" -C "${SRC}" .
+TAR_OPTS=(--numeric-owner --owner=0 --group=0 --exclude='._*' --exclude='.DS_Store')
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  # Reproducible with GNU tar (Linux, the release workflow): sorted names, fixed mtime, single-threaded xz.
+  # The same commit always gives the same bytes, so the MD5 in the .plg stays valid for a rebuilt package.
+  EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
+  COPYFILE_DISABLE=1 tar "${TAR_OPTS[@]}" --format=gnu --sort=name --mtime="@${EPOCH}" \
+      -cf - -C "${SRC}" . | xz -9 -T1 > "${PKG}"
+else
+  # BSD tar (macOS): fine for local testing; release packages come from the workflow.
+  COPYFILE_DISABLE=1 tar "${TAR_OPTS[@]}" -cJf "${PKG}" -C "${SRC}" .
+fi
 
 echo "Built ${PKG}"
 md5sum "${PKG}" 2>/dev/null || md5 "${PKG}"

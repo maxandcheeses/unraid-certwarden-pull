@@ -71,9 +71,14 @@ source/certwarden-pull/usr/local/emhttp/plugins/certwarden-pull/
 
 ## Build and release
 
-`./build.sh` builds `certwarden-pull-<version>-noarch.txz` and prints its MD5. Put that MD5 in `pkgMD5` in
-`certwarden-pull.plg`. The `.txz` is not committed (it is gitignored). It is attached to a GitHub Release
-tagged `v<version>`, which `pkgURL` points at.
+`./build.sh` builds `certwarden-pull-<version>-noarch.txz` and prints its MD5. The `.txz` is gitignored.
+
+Releases are built by GitHub Actions. Bump `VERSION` in `build.sh` and `version` in the `.plg`, add a CHANGES
+entry, push, then push the tag `v<version>`. The **Release** workflow builds the package reproducibly, writes
+its MD5 into `pkgMD5` in the `.plg` on `main` (a `Set pkgMD5` commit from github-actions), and publishes a
+GitHub Release with the `.txz` and `.plg`, which `pkgURL` points at. Running the workflow by hand is a dry
+run: it builds and keeps the files as a workflow artifact. The **CI** workflow runs shellcheck, `php -l` and
+the build on every push and pull request.
 
 ## Install
 

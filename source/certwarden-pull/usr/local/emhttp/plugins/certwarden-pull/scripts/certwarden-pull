@@ -42,7 +42,7 @@ log() { logq "$*"; echo "$*"; }
 notify() {  # level(normal|alert) subject description
   local n=/usr/local/emhttp/webGui/scripts/notify
   case $NOTIFY in none) return 0 ;; errors) [ "$1" = alert ] || return 0 ;; esac
-  [ -x "$n" ] && "$n" -e "Cert Warden Pull" -s "$2" -d "$3" -i "$1" >/dev/null 2>&1 || true
+  if [ -x "$n" ]; then "$n" -e "Cert Warden Pull" -s "$2" -d "$3" -i "$1" >/dev/null 2>&1 || true; fi
 }
 
 read_conf() {

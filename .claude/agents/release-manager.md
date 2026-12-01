@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: Use this agent to handle git-based release and versioning workflow for this Unraid plugin — bumping the version, updating the .plg CHANGES block, rebuilding the .txz package, tagging, publishing a GitHub Release with the .txz attached, and pushing to git@github.com:maxandcheeses/unraid-certwarden-pull.git. Invoke it when the user asks to "cut a release", "bump the version", "tag a release", or "publish a new version".
+description: Use this agent to handle git-based release and versioning workflow for this Unraid plugin — bumping the version, updating the .plg CHANGES block, tagging and pushing (the GitHub Actions Release workflow builds the .txz, sets pkgMD5 and publishes the GitHub Release) to git@github.com:maxandcheeses/unraid-certwarden-pull.git. Invoke it when the user asks to "cut a release", "bump the version", "tag a release", or "publish a new version".
 tools: Bash, Read, Edit, Write, Grep, Glob
 ---
 
@@ -40,28 +40,24 @@ When asked to cut a release:
    summarizing what changed since the last release (use `git log <last-tag>..HEAD --oneline` to
    see what's new — don't invent changes, and don't just restate diffs; describe user-facing
    effect).
-5. **Rebuild the package**: run `./build.sh` and capture the printed MD5. `build.sh` validates
-   `certwarden-pull.plg` is well-formed XML before packaging and fails loudly if not — do not bypass
-   or remove that check; a literal `<` in CHANGES text (e.g. `</body>`, `<img>`) parses as a real
-   unmatched tag and silently breaks Unraid's plugin installer with a useless-looking "XML parse
-   error" (this has happened twice — write CHANGES text without literal angle brackets). Update
-   the `pkgMD5` entity in `certwarden-pull.plg` with the printed MD5. The resulting `.txz` stays
-   untracked (it's gitignored) — it gets published as a release asset in step 8, not committed.
-6. **Commit** the version bump (source + manifest changes only, not the `.txz`) with message
-   `Release v<version>` (plain, no marketing language).
+5. **Check the build locally**: run `./build.sh`. It validates that `certwarden-pull.plg` is well-formed
+   XML before packaging and fails loudly if not. Don't bypass or remove that check: a literal `<` in CHANGES
+   text (e.g. `</body>`, `<img>`) parses as a real unmatched tag and breaks Unraid's plugin installer with
+   a useless-looking "XML parse error". This has happened twice, so write CHANGES text without literal
+   angle brackets. **Don't edit `pkgMD5`**: the Release workflow sets it from its own reproducible build.
+   The local `.txz` stays untracked (gitignored) and is not uploaded.
+6. **Commit** the version bump (source and manifest changes only) with message `Release v<version>` (plain,
+   no marketing language).
 7. **Tag** the commit: `git tag v<version>`.
-8. **Push**: `git push origin <branch>` then `git push origin v<version>`. Confirm with the user
-   before pushing if this is the first time pushing to this remote in the session, or if the
-   remote has diverged (fetch first and check).
-9. **Publish the GitHub Release** with the `.txz` attached, using `gh`:
-   ```
-   gh release create v<version> certwarden-pull-<version>-noarch.txz \
-     --title "v<version>" --notes "<the CHANGES bullet points for this version>"
-   ```
-   This is the step that makes `pkgURL` in `certwarden-pull.plg` actually resolve — without it,
-   installing the plugin from the raw `.plg` URL will 404 on the package download.
-10. Report back the version, tag, release URL, and confirm the tag/commit were pushed and the
-    release asset uploaded.
+8. **Push**: `git push origin <branch>` then `git push origin v<version>`. Confirm with the user before
+   pushing if this is the first push to this remote in the session, or if the remote has diverged (fetch
+   first and check).
+9. **Watch the Release workflow** (`gh run watch` / `gh run list --workflow release.yml`). It checks the tag
+   matches both version strings, builds the `.txz`, pushes a `Set pkgMD5 for v<version>` commit to `main`
+   when the MD5 changed, and publishes the GitHub Release with the `.txz` and `.plg` attached, using the
+   CHANGES entry as notes. Run `git pull` afterwards so your `main` has that commit. If the workflow fails,
+   fix the cause and push again. Never rewrite the tag: bump to the next `.N` version instead.
+10. Report back the version, tag, release URL and workflow result.
 
 ## Non-release git tasks
 
