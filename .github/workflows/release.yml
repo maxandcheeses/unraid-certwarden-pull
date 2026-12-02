@@ -22,6 +22,10 @@ jobs:
         id: v
         run: echo "version=$(.github/scripts/check-version.sh)" >> "$GITHUB_OUTPUT"
 
+      - name: Smoke test (mock Cert Warden)
+        # Builds its own copy inside a container, so the release package below is untouched.
+        run: tests/smoke/run.sh
+
       - name: Build
         id: build
         env:

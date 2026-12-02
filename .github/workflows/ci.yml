@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck build.sh source/certwarden-pull/usr/local/emhttp/plugins/certwarden-pull/scripts/certwarden-pull
+        run: shellcheck build.sh source/certwarden-pull/usr/local/emhttp/plugins/certwarden-pull/scripts/certwarden-pull tests/smoke/*.sh
       - name: PHP syntax
         run: |
           command -v php >/dev/null || { sudo apt-get -qq update && sudo apt-get -qq install -y php-cli >/dev/null; }
@@ -19,3 +19,11 @@ jobs:
         run: .github/scripts/check-version.sh
       - name: Build (also checks the .plg is well-formed XML)
         run: ./build.sh
+
+  smoke:
+    # The plugin against a mock Cert Warden, in two containers on a private Docker network (tests/smoke/).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke test (mock Cert Warden)
+        run: tests/smoke/run.sh

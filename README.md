@@ -77,8 +77,11 @@ Releases are built by GitHub Actions. Bump `VERSION` in `build.sh` and `version`
 entry, push, then push the tag `v<version>`. The **Release** workflow builds the package reproducibly, writes
 its MD5 into `pkgMD5` in the `.plg` on `main` (a `Set pkgMD5` commit from github-actions), and publishes a
 GitHub Release with the `.txz` and `.plg`, which `pkgURL` points at. Running the workflow by hand is a dry
-run: it builds and keeps the files as a workflow artifact. The **CI** workflow runs shellcheck, `php -l` and
-the build on every push and pull request.
+run: it builds and keeps the files as a workflow artifact. The **CI** workflow runs shellcheck, `php -l`, the
+build and the smoke test on every push and pull request.
+
+`tests/smoke/run.sh` (needs Docker) installs the plugin in a container and runs it against a mock Cert Warden in
+a second container: install, renewal, nginx rollback, refused certificates, API errors and IP pinning.
 
 ## Install
 
