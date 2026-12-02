@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Cert Warden Pull: an Unraid plugin that pulls the server's TLS certificate from a self-hosted Cert Warden instance and installs it as the webGUI certificate. Report problems and ask questions on GitHub Issues.</Profile>
+  <Icon>https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/icon.svg</Icon>
+  <WebPage>https://github.com/maxandcheeses/unraid-certwarden-pull</WebPage>
+</CommunityApplications>

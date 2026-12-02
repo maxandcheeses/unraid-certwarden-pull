@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Plugin>
+  <Name>Cert Warden Pull</Name>
+  <PluginURL>https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg</PluginURL>
+  <Support>https://github.com/maxandcheeses/unraid-certwarden-pull/issues</Support>
+  <Project>https://github.com/maxandcheeses/unraid-certwarden-pull</Project>
+  <Icon>https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/icon.svg</Icon>
+  <Overview>Pulls this server's TLS certificate from Cert Warden (a self-hosted ACME client) and installs it as the Unraid webGUI certificate. The certificate and private key are downloaded separately over HTTPS, each with its own API key, then checked: they must cover all configured server names, have enough validity left, and match each other. The bundle is replaced and nginx reloaded only when the certificate changed; if the reload fails, the previous bundle is restored. Runs on a cron schedule or on demand. Configure it in Settings, User Utilities, Cert Warden Pull. Requires a reachable Cert Warden instance.</Overview>
+  <Category>Tools:Utilities</Category>
+  <License>GPL-3.0</License>
+  <MinVer>6.12.0</MinVer>
+</Plugin>
