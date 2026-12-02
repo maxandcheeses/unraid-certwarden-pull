@@ -82,10 +82,10 @@ write_conf() {  # writes the current variables to $CONF (root-only)
 # download <type> <name> <apikey> <outfile> : HTTPS only, verified against CW_HOST, optionally pinned to CW_IP
 cw_get() {
   local code url="https://$CW_HOST:$CW_PORT${CW_PATH%/}/api/v1/download/$1/$2"
-  local -a opt=(-s --proto '=https' --tlsv1.2 -m 30 -H "X-API-Key: $3" -o "$4" -w '%{http_code}')
+  local -a opt=(-s --proto '=https' --tlsv1.2 -m 30 -H @- -o "$4" -w '%{http_code}')
   [ -n "$CW_IP" ] && opt+=(--resolve "$CW_HOST:$CW_PORT:$CW_IP")
   [ -n "$CW_CA_FILE" ] && opt+=(--cacert "$CW_CA_FILE")
-  code=$(curl "${opt[@]}" "$url") || { echo "Cert Warden unreachable or TLS failed ($url${CW_IP:+ via $CW_IP})"; return 1; }
+  code=$(curl "${opt[@]}" "$url" <<<"X-API-Key: $3") || { echo "Cert Warden unreachable or TLS failed ($url${CW_IP:+ via $CW_IP})"; return 1; }
   [ "$code" = 200 ] || { echo "Cert Warden $1/$2 -> HTTP $code"; return 1; }
 }
 
