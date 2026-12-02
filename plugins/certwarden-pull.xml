@@ -2,6 +2,7 @@
 <Plugin>
   <Name>Cert Warden Pull</Name>
   <PluginURL>https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg</PluginURL>
+  <PluginAuthor>Maxwell Luong</PluginAuthor>
   <Support>https://github.com/maxandcheeses/unraid-certwarden-pull/issues</Support>
   <Project>https://github.com/maxandcheeses/unraid-certwarden-pull</Project>
   <Icon>https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/icon.svg</Icon>
