@@ -7,7 +7,7 @@
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-certwarden-pull/releases/download/v&version;/&name;-&version;-noarch.txz">
-<!ENTITY pkgMD5    "05afe7b3bda62b284ba744c3e12e8b83">
+<!ENTITY pkgMD5    "d340137c9a34409013cde3d7e0e207d7">
 ]>
 
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certificate" min="6.12.0">
