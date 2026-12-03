@@ -5,6 +5,8 @@ the Unraid webGUI certificate. Converted from the `cert-pull` User Script.
 
 Maintainer: **Maxwell Luong** ([GitHub](https://github.com/maxandcheeses/unraid-certwarden-pull))
 
+<a href="https://www.buymeacoffee.com/maxwellluong"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20an%20automation%20device&emoji=%F0%9F%A4%96&slug=maxwellluong&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me an automation device"></a>
+
 ![Status, test result and Cert Warden settings](docs/screenshots/status.png)
 
 Every run:
