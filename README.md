@@ -3,6 +3,10 @@
 Pulls this server's TLS certificate from [Cert Warden](https://www.certwarden.com/) and installs it as
 the Unraid webGUI certificate. Converted from the `cert-pull` User Script.
 
+Maintainer: **Maxwell Luong** ([GitHub](https://github.com/maxandcheeses/unraid-certwarden-pull))
+
+![Status, test result and Cert Warden settings](docs/screenshots/status.png)
+
 Every run:
 
 1. Downloads the certificate (with chain) and the private key **separately**, each with its own Cert
@@ -18,6 +22,8 @@ Every run:
 ## Configuration
 
 Everything is set in **Settings → User Utilities → Cert Warden Pull**. Nothing is hardcoded:
+
+![Server certificate, install and schedule settings](docs/screenshots/settings.png)
 
 | Setting | Config key | Default |
 |---|---|---|
@@ -43,6 +49,10 @@ mechanism (`certwarden-pull.cron` + `update_cron`).
 Runs and tests are logged to `/var/log/certwarden-pull.log`, keeping the last 1000 lines. The file is in RAM, so it
 is cleared on reboot. The page shows it newest first, and **Clear** empties it. Every entry also goes to syslog
 (tag `certwarden-pull`), and Clear does not touch syslog.
+
+![Recent log](docs/screenshots/log.png)
+
+The screenshots use dummy data.
 
 If `/boot/config/cert-pull/cert-pull.conf` exists from the old User Script, the first install
 imports it and leaves the original file in place.
