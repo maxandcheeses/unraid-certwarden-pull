@@ -21,6 +21,26 @@ Every run:
 4. Writes cert + chain + key to the bundle file (default `/boot/config/ssl/certs/certificate_bundle.pem`)
    and runs `rc.nginx reload`. If the reload fails, the previous bundle is restored.
 
+## Install
+
+**Community Applications (recommended):** open the **Apps** tab, search for **Cert Warden Pull** and click
+**Install**. Updates then show up on the Plugins page like any other plugin.
+
+**Manually, by URL:** **Plugins → Install Plugin**, then paste:
+```
+https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg
+```
+
+**Without GitHub:** copy the `.txz` to `/boot/config/plugins/certwarden-pull/` and the `.plg` anywhere
+on the server, then run `plugin install /path/to/certwarden-pull.plg`. The installer finds the package with
+the matching MD5 and does not download anything.
+
+## Uninstall
+
+Remove it from the Plugins page. This removes the package, the cron entry and the CLI link. Your
+settings stay in `/boot/config/plugins/certwarden-pull/certwarden-pull.cfg`, so a reinstall picks them up.
+Delete that folder to remove them too.
+
 ## Configuration
 
 Everything is set in **Settings → User Utilities → Cert Warden Pull**. Nothing is hardcoded:
@@ -94,20 +114,3 @@ build and the smoke test on every push and pull request.
 
 `tests/smoke/run.sh` (needs Docker) installs the plugin in a container and runs it against a mock Cert Warden in
 a second container: install, renewal, nginx rollback, refused certificates, API errors and IP pinning.
-
-## Install
-
-**Plugins → Install Plugin**:
-```
-https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg
-```
-
-**Without GitHub:** copy the `.txz` to `/boot/config/plugins/certwarden-pull/` and the `.plg` anywhere
-on the server, then run `plugin install /path/to/certwarden-pull.plg`. The installer finds the package with
-the matching MD5 and does not download anything.
-
-## Uninstall
-
-Remove it from the Plugins page. This removes the package, the cron entry and the CLI link. Your
-settings stay in `/boot/config/plugins/certwarden-pull/certwarden-pull.cfg`, so a reinstall picks them up.
-Delete that folder to remove them too.
