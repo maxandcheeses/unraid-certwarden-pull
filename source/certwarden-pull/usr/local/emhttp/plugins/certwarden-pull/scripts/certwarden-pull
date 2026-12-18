@@ -19,6 +19,11 @@ SELF=/usr/local/emhttp/plugins/$PLUGIN/scripts/$PLUGIN
 LOCK=/var/run/$PLUGIN.lock
 LOG_FILE=/var/log/$PLUGIN.log   # shown (and cleared) on the Settings page; entries also go to syslog
 LOG_MAX_LINES=1000
+SSL_CERTS=/boot/config/ssl/certs
+IDENT=/boot/config/ident.cfg
+# Unraid reserves certificate_bundle.pem for myunraid.net certificates. A user-provided webGUI cert goes in
+# <hostname>_unraid_bundle.pem, which rc.nginx serves when "Use SSL/TLS" is Yes.
+RESERVED_BUNDLE=$SSL_CERTS/certificate_bundle.pem
 
 # Every setting the config file may hold. Only these names are read; the file is parsed, never sourced.
 KEYS="CW_HOST CW_PORT CW_IP CW_PATH CW_CA_FILE NAMES CW_CERT CW_CERT_APIKEY CW_KEY CW_KEY_APIKEY
@@ -27,7 +32,7 @@ KEYS="CW_HOST CW_PORT CW_IP CW_PATH CW_CA_FILE NAMES CW_CERT CW_CERT_APIKEY CW_K
 # Generic defaults only - nothing site-specific. Site values (host, IP, names, keys) have no default.
 CW_HOST="" CW_PORT=4055 CW_IP="" CW_PATH=/certwarden CW_CA_FILE=""
 NAMES="" CW_CERT="" CW_CERT_APIKEY="" CW_KEY="" CW_KEY_APIKEY=""
-MIN_VALID_HOURS=24 CERT_BUNDLE=/boot/config/ssl/certs/certificate_bundle.pem
+MIN_VALID_HOURS=24 CERT_BUNDLE=""   # blank = $SSL_CERTS/<hostname>_unraid_bundle.pem
 RELOAD_NGINX=yes NOTIFY=errors SCHEDULE="disabled"
 
 logq() {  # syslog + the plugin's own log file, no stdout
@@ -55,6 +60,23 @@ read_conf() {
     case " ${KEYS//[$'\n']/ } " in *" $k "*) printf -v "$k" '%s' "$v" ;; esac
   done < "$CONF"
   [ -n "$CW_KEY" ] || CW_KEY=$CW_CERT
+  [ "$CERT_BUNDLE" != "$RESERVED_BUNDLE" ] || CERT_BUNDLE=""   # the old default; Unraid now reserves it
+  BUNDLE_PATH=${CERT_BUNDLE:-$SSL_CERTS/$(hostname)_unraid_bundle.pem}
+}
+
+unraid_mdns() {  # the name rc.nginx requires in <hostname>_unraid_bundle.pem: hostname[.LOCAL_TLD]
+  local tld=""
+  [ -f "$IDENT" ] && tld=$(grep '^LOCAL_TLD=' "$IDENT" | tail -n 1 | cut -d= -f2- | tr -d '"\r')
+  echo "$(hostname)${tld:+.$tld}"
+}
+
+reserved_bundle_note() {  # prints a hint if a non-myunraid.net cert is left in certificate_bundle.pem
+  local cn
+  if [ ! -f "$RESERVED_BUNDLE" ] || [ "$BUNDLE_PATH" = "$RESERVED_BUNDLE" ]; then return 0; fi
+  cn=$(openssl x509 -in "$RESERVED_BUNDLE" -noout -subject -nameopt multiline 2>/dev/null | sed -n 's/^ *commonName *= //p')
+  [[ $cn == *.myunraid.net ]] && return 0
+  echo "note: $RESERVED_BUNDLE (${cn:-unreadable}) is reserved for myunraid.net certificates;" \
+       "delete it in Settings > Management Access to clear Unraid's warning"
 }
 
 conf_missing() {  # prints the required settings that are empty
@@ -103,10 +125,22 @@ fetch_validate() {  # dir -> fullchain.pem + privkey.pem, validated
     || { echo "REJECT: cert expires within ${MIN_VALID_HOURS}h"; return 1; }
   [ "$(openssl x509 -in "$d/fullchain.pem" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$d/privkey.pem" -pubout 2>/dev/null | sha256sum)" ] \
     || { echo "REJECT: key does not match cert"; return 1; }
+  if [ "${BUNDLE_PATH##*/}" = "$(hostname)_unraid_bundle.pem" ]; then
+    # rc.nginx deletes this file and makes a self-signed cert unless the CN or a SAN (with * read as the
+    # hostname) is hostname[.LOCAL_TLD]
+    local mdns cn covered=no; mdns=$(unraid_mdns)
+    cn=$(openssl x509 -in "$d/fullchain.pem" -noout -subject -nameopt multiline | sed -n 's/^ *commonName *= //p')
+    while IFS= read -r n; do
+      n=${n/\*/$(hostname)}
+      [ "${n,,}" = "${mdns,,}" ] && covered=yes
+    done < <(printf '%s\n' "$cn"; sed -n 's/^DNS://p' <<<"$san")
+    [ $covered = yes ] || { echo "REJECT: cert does not cover $mdns - Unraid replaces ${BUNDLE_PATH##*/} with a" \
+      "self-signed cert unless it covers the server name plus Local TLD (Settings > Management Access)"; return 1; }
+  fi
 }
 
 install_cert() {  # dir
-  local d=$1 b=$CERT_BUNDLE
+  local d=$1 b=$BUNDLE_PATH
   mkdir -p "$(dirname "$b")"
   (umask 077; cat "$d/fullchain.pem" "$d/privkey.pem" > "$d/bundle.pem")
   [ -f "$b" ] && cp -p "$b" "$b.prev"
@@ -133,7 +167,8 @@ cmd_run() {
   local out fp
   if ! out=$(fetch_validate "$TMPDIR_PULL"); then log "ERROR $out"; notify alert "Certificate pull failed" "$out"; exit 1; fi
   fp=$(openssl x509 -in "$TMPDIR_PULL/fullchain.pem" -noout -fingerprint -sha256)
-  if [ -f "$CERT_BUNDLE" ] && [ "$(openssl x509 -in "$CERT_BUNDLE" -noout -fingerprint -sha256 2>/dev/null)" = "$fp" ]; then
+  reserved_bundle_note | while IFS= read -r l; do logq "$l"; done
+  if [ -f "$BUNDLE_PATH" ] && [ "$(openssl x509 -in "$BUNDLE_PATH" -noout -fingerprint -sha256 2>/dev/null)" = "$fp" ]; then
     log "unchanged $NAMES ($fp)"; exit 0
   fi
   if out=$(install_cert "$TMPDIR_PULL" 2>&1); then
@@ -162,9 +197,11 @@ cmd_status() {
   local miss; miss=$(conf_missing)
   if [ -n "$miss" ]; then echo "  not configured (missing: $miss)"
   else echo "  Cert Warden: https://$CW_HOST:$CW_PORT${CW_PATH%/}${CW_IP:+ (pinned $CW_IP)}  cert=$CW_CERT key=$CW_KEY  names: $NAMES"; fi
-  echo "  schedule: $SCHEDULE   bundle: $CERT_BUNDLE   reload nginx: $RELOAD_NGINX   notify: $NOTIFY"
-  if [ -f "$CERT_BUNDLE" ]; then openssl x509 -in "$CERT_BUNDLE" -noout -subject -issuer -enddate | sed 's/^/  installed: /'
+  echo "  schedule: $SCHEDULE   bundle: $BUNDLE_PATH   reload nginx: $RELOAD_NGINX   notify: $NOTIFY"
+  if [ -f "$BUNDLE_PATH" ]; then openssl x509 -in "$BUNDLE_PATH" -noout -subject -issuer -enddate | sed 's/^/  installed: /'
   else echo "  installed: (none)"; fi
+  reserved_bundle_note | sed 's/^/  /'
+  return 0
 }
 
 valid_cron() { [[ $1 =~ ^[0-9*/,-]+([[:space:]]+[0-9*/,-]+){4}$ ]]; }

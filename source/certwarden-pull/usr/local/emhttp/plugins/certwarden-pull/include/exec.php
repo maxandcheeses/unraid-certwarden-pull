@@ -13,10 +13,12 @@ const CONF    = '/boot/config/plugins/certwarden-pull/certwarden-pull.cfg';
 const SCRIPT  = '/usr/local/emhttp/plugins/certwarden-pull/scripts/certwarden-pull';
 const LOG     = '/var/log/certwarden-pull.log';
 const SECRETS = ['CW_CERT_APIKEY', 'CW_KEY_APIKEY'];
+const SSL_CERTS = '/boot/config/ssl/certs';
+const RESERVED_BUNDLE = SSL_CERTS . '/certificate_bundle.pem';   // Unraid keeps it for myunraid.net certs
 const DEFAULTS = [
     'CW_HOST' => '', 'CW_PORT' => '4055', 'CW_IP' => '', 'CW_PATH' => '/certwarden', 'CW_CA_FILE' => '',
     'NAMES' => '', 'CW_CERT' => '', 'CW_CERT_APIKEY' => '', 'CW_KEY' => '', 'CW_KEY_APIKEY' => '',
-    'MIN_VALID_HOURS' => '24', 'CERT_BUNDLE' => '/boot/config/ssl/certs/certificate_bundle.pem',
+    'MIN_VALID_HOURS' => '24', 'CERT_BUNDLE' => '',
     'RELOAD_NGINX' => 'yes', 'NOTIFY' => 'errors', 'SCHEDULE' => 'disabled',
 ];
 
@@ -31,7 +33,20 @@ function read_conf() {
         if (preg_match('/^"(.*)"$/', $v, $q) || preg_match("/^'(.*)'$/", $v, $q)) $v = $q[1];
         $c[$m[1]] = $v;
     }
+    if ($c['CERT_BUNDLE'] === RESERVED_BUNDLE) $c['CERT_BUNDLE'] = '';   // the old default, as the script does
     return $c;
+}
+
+/* Blank CERT_BUNDLE = <hostname>_unraid_bundle.pem, the file rc.nginx serves for a user-provided cert. */
+function default_bundle() { return SSL_CERTS . '/' . gethostname() . '_unraid_bundle.pem'; }
+function bundle_path($c) { return $c['CERT_BUNDLE'] !== '' ? $c['CERT_BUNDLE'] : default_bundle(); }
+
+/* A cert other than myunraid.net's left in certificate_bundle.pem (Unraid warns about it), or null. */
+function reserved_bundle_leftover() {
+    if (!is_file(RESERVED_BUNDLE)) return null;
+    $x = @openssl_x509_parse(@file_get_contents(RESERVED_BUNDLE));
+    $cn = $x['subject']['CN'] ?? '';
+    return preg_match('/\.myunraid\.net$/i', $cn) ? null : ['path' => RESERVED_BUNDLE, 'subject' => $cn];
 }
 
 function write_conf($c) {
@@ -81,7 +96,10 @@ function status() {
     return [
         'config'    => public_conf($c),
         'missing'   => $missing,
-        'installed' => installed_cert($c['CERT_BUNDLE']),
+        'installed' => installed_cert(bundle_path($c)),
+        'bundlePath' => bundle_path($c),
+        'defaultBundle' => default_bundle(),
+        'reservedLeftover' => reserved_bundle_leftover(),
         'scheduled' => is_file('/boot/config/plugins/certwarden-pull/certwarden-pull.cron'),
         'log'       => recent_log(),
     ];
@@ -129,7 +147,9 @@ if ($action === 'save') {
     foreach (SECRETS as $k) if ($c[$k] === '') fail('Both API keys are required');
 
     $c['MIN_VALID_HOURS'] = v($c, 'MIN_VALID_HOURS', '/^\d{1,4}$/', 'minimum validity');
-    $c['CERT_BUNDLE'] = v($c, 'CERT_BUNDLE', '#^/[A-Za-z0-9._/-]+\.pem$#', 'bundle path (absolute .pem path)');
+    $c['CERT_BUNDLE'] = v($c, 'CERT_BUNDLE', '#^/[A-Za-z0-9._/-]+\.pem$#', 'bundle path (absolute .pem path)', true);
+    if (basename($c['CERT_BUNDLE']) === 'certificate_bundle.pem')
+        fail('certificate_bundle.pem is reserved by Unraid for myunraid.net certificates - leave Bundle file blank');
     $c['RELOAD_NGINX'] = v($c, 'RELOAD_NGINX', '/^(yes|no)$/', 'reload setting');
     $c['NOTIFY'] = v($c, 'NOTIFY', '/^(none|errors|all)$/', 'notification setting');
     $c['SCHEDULE'] = preg_replace('/\s+/', ' ', v($c, 'SCHEDULE', '/^(disabled|[0-9*\/,-]+(\s+[0-9*\/,-]+){4})$/', 'cron schedule'));

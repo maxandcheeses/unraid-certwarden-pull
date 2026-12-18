@@ -8,7 +8,9 @@ NAME=certwarden-pull
 PLUG=/usr/local/emhttp/plugins/$NAME
 CFG=/boot/config/plugins/$NAME/$NAME.cfg
 CRON=/boot/config/plugins/$NAME/$NAME.cron
-BUNDLE=/boot/config/ssl/certs/certificate_bundle.pem
+BUNDLE=/boot/config/ssl/certs/smoke_bundle.pem   # explicit path: no hostname check
+RESERVED=/boot/config/ssl/certs/certificate_bundle.pem
+AUTO=/boot/config/ssl/certs/$(hostname)_unraid_bundle.pem
 PKI=/smoke/pki MOCK=/smoke/mock
 pass=0 fail=0
 
@@ -63,7 +65,7 @@ check "save: config is root-only (600)" test "$(stat -c %a "$CFG")" = 600
 check "save: cron entry written" grep -q "^0 5 \* \* \* $PLUG/scripts/$NAME run" "$CRON"
 check "save: update_cron called" grep -q update_cron /smoke/cron.calls
 json=$(php_call GET status)
-check "status: API keys not sent" lacks "$json" smoke-
+check "status: API keys not sent" lacks "$json" "smoke-cert-key\|smoke-privkey-key"
 check "status: keys reported as set" test "$(jq -c '[.config.CW_CERT_APIKEY_SET, .config.CW_KEY_APIKEY_SET]' <<<"$json")" = '[true,true]'
 
 # ---------------------------------------------------------------- test (download + verify, no install)
@@ -129,6 +131,35 @@ check "untrusted TLS cert: refused" has "$out" "unreachable or TLS failed"
 web save CW_CA_FILE=$PKI/ca.crt CW_HOST=pinned.certwarden.test CW_IP="$CW_MOCK_IP"
 web test
 check "pinned IP: OK via --resolve" has "$out" "^OK"
+
+# ---------------------------------------------------------------- default bundle: <hostname>_unraid_bundle.pem
+web save CERT_BUNDLE=$RESERVED
+check "reserved bundle: save refused" has "$out" "reserved by Unraid for myunraid.net"
+sed -i "s|^CERT_BUNDLE=.*|CERT_BUNDLE=\"$RESERVED\"|" "$CFG"   # config saved by an older version
+json=$(php_call GET status)
+check "old default: page uses the hostname bundle" test "$(jq -r .bundlePath <<<"$json")" = "$AUTO"
+cli status
+check "old default: CLI uses the hostname bundle" has "$out" "bundle: $AUTO"
+cp "$BUNDLE" "$RESERVED"
+check "leftover certificate_bundle.pem: page warns" test "$(php_call GET status | jq -r .reservedLeftover.path)" = "$RESERVED"
+cli status
+check "leftover certificate_bundle.pem: CLI warns" has "$out" "reserved for myunraid.net"
+
+printf 'NAME="smoke-node"\r\nLOCAL_TLD="smoke.test"\r\n' > /boot/config/ident.cfg
+serve good
+cli run
+check "hostname bundle: cert without $(hostname).smoke.test refused" has "$out" "REJECT: cert does not cover $(hostname).smoke.test"
+check "hostname bundle: nothing written" test ! -e "$AUTO"
+
+d=$PKI/hostcert; mkdir -p "$d"   # node names plus *.smoke.test, which Unraid reads as smoke-node.smoke.test
+openssl req -newkey rsa:2048 -nodes -keyout "$d/privkey.pem" -subj /CN=node.smoke.test -out "$d/req.csr" 2>/dev/null
+openssl x509 -req -in "$d/req.csr" -CA "$PKI/ca.crt" -CAkey "$PKI/ca.key" -CAcreateserial -days 30 -out "$d/cert.pem" \
+  -extfile <(echo "subjectAltName=DNS:node.smoke.test,DNS:alt.smoke.test,DNS:*.smoke.test") 2>/dev/null
+cat "$d/cert.pem" "$PKI/ca.crt" > "$d/fullchain.pem"
+serve hostcert
+cli run
+check "hostname bundle: wildcard cert installed ($rc)" test "$(fp "$AUTO")" = "$(fp "$d/cert.pem")"
+check "hostname bundle: leftover left alone" test -f "$RESERVED"
 
 # ---------------------------------------------------------------- schedule off
 web save SCHEDULE=disabled

@@ -18,7 +18,7 @@ Every run:
 2. Validates it: it is a certificate, it covers **all** configured server names, it has at least
    *N* hours of validity left, and the key matches it.
 3. Compares its fingerprint with the installed bundle. If they match, it stops.
-4. Writes cert + chain + key to the bundle file (default `/boot/config/ssl/certs/certificate_bundle.pem`)
+4. Writes cert + chain + key to the bundle file (default `/boot/config/ssl/certs/<hostname>_unraid_bundle.pem`)
    and runs `rc.nginx reload`. If the reload fails, the previous bundle is restored.
 
 ## Install
@@ -57,11 +57,24 @@ Everything is set in **Settings → User Utilities → Cert Warden Pull**. Nothi
 | Server name(s) | `NAMES` | (required) |
 | Certificate name / API key | `CW_CERT` / `CW_CERT_APIKEY` | (required) |
 | Private key name / API key | `CW_KEY` / `CW_KEY_APIKEY` | key name = certificate name |
-| Bundle file | `CERT_BUNDLE` | `/boot/config/ssl/certs/certificate_bundle.pem` |
+| Bundle file | `CERT_BUNDLE` | blank = `/boot/config/ssl/certs/<hostname>_unraid_bundle.pem` |
 | Reload nginx | `RELOAD_NGINX` | `yes` |
 | Minimum validity (hours) | `MIN_VALID_HOURS` | `24` |
 | Unraid notifications | `NOTIFY` | `errors` (`all`, `none`) |
 | Schedule | `SCHEDULE` | `disabled`, or a 5-field cron expression |
+
+### Bundle file and Unraid's SSL settings
+
+Unraid reserves `certificate_bundle.pem` for myunraid.net certificates and warns about anything else in it, so
+the plugin doesn't use that file. By default it writes `<hostname>_unraid_bundle.pem`, the file Unraid serves
+for a user-provided certificate:
+
+- Set **Settings → Management Access → Use SSL/TLS** to **Yes**.
+- The certificate must cover the server name plus Local TLD (for example `tower.local`, or a wildcard whose
+  `*` stands for the server name). Otherwise Unraid deletes the file on the next nginx reload and makes a
+  self-signed certificate. The plugin checks this and refuses such a certificate.
+- An older version of this plugin wrote to `certificate_bundle.pem`. If one is still there, the page and
+  `certwarden-pull status` say so. Delete it under Management Access to clear Unraid's warning.
 
 Settings are stored in `/boot/config/plugins/certwarden-pull/certwarden-pull.cfg` (mode 600, `KEY="value"` lines).
 The file is parsed, never sourced. Status responses never include the API keys. The eye button next to a key field shows it; on an empty field it fetches the saved key. Leave a key

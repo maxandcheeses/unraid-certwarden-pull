@@ -26,7 +26,8 @@ $cpCsrf = $var['csrf_token'] ?? '';
 
 <div id="certwarden-pull">
 <div class="cp-section">Status</div>
-<dl><dt>Installed certificate:</dt><dd id="cp-installed">loading...</dd></dl>
+<dl><dt>Installed certificate:</dt><dd><span id="cp-installed">loading...</span>
+  <div id="cp-reserved" class="cp-warn" style="display:none"></div></dd></dl>
 <dl><dt>Schedule:</dt><dd id="cp-scheduled">-</dd></dl>
 <dl><dt>&nbsp;</dt><dd>
   <input type="button" id="cp-test" value="Test (download + verify only)">
@@ -36,7 +37,7 @@ $cpCsrf = $var['csrf_token'] ?? '';
 
 <form id="cp-form" onsubmit="return false">
 <div class="cp-section">Cert Warden</div>
-<dl><dt>Host name:</dt><dd><input type="text" name="CW_HOST" placeholder="certwarden.example.com">
+<dl><dt>Host name:</dt><dd><input type="text" name="CW_HOST">
   <span class="cp-help">must match the name on Cert Warden's own HTTPS certificate</span></dd></dl>
 <dl><dt>HTTPS port:</dt><dd><input type="number" name="CW_PORT" min="1" max="65535"></dd></dl>
 <dl><dt>Base path:</dt><dd><input type="text" name="CW_PATH" placeholder="/certwarden">
@@ -46,7 +47,7 @@ $cpCsrf = $var['csrf_token'] ?? '';
 <dl><dt>Custom CA file (optional):</dt><dd><input type="text" name="CW_CA_FILE" placeholder="blank = system CAs"></dd></dl>
 
 <div class="cp-section">This server's certificate</div>
-<dl><dt>Server name(s):</dt><dd><input type="text" name="NAMES" placeholder="unraid.example.com">
+<dl><dt>Server name(s):</dt><dd><input type="text" name="NAMES">
   <span class="cp-help">space-separated; the certificate must cover all of them</span></dd></dl>
 <dl><dt>Certificate name:</dt><dd><input type="text" name="CW_CERT"></dd></dl>
 <dl><dt>Certificate API key:</dt><dd><span class="cp-pass"><input type="password" name="CW_CERT_APIKEY" autocomplete="new-password" spellcheck="false"><button type="button" class="cp-pass-toggle" title="Show/hide"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
@@ -57,7 +58,9 @@ $cpCsrf = $var['csrf_token'] ?? '';
 
 <div class="cp-section">Install</div>
 <dl><dt>Bundle file:</dt><dd><input type="text" name="CERT_BUNDLE">
-  <span class="cp-help">cert + chain + key are written here</span></dd></dl>
+  <span class="cp-help">cert + chain + key are written here. Blank = <i>hostname</i>_unraid_bundle.pem, which Unraid
+  serves when Settings &gt; Management Access &gt; Use SSL/TLS is Yes; the cert must then cover the server
+  name plus Local TLD</span></dd></dl>
 <dl><dt>Reload nginx after install:</dt><dd><select name="RELOAD_NGINX">
   <option value="yes">Yes (roll back if the reload fails)</option><option value="no">No</option></select></dd></dl>
 <dl><dt>Reject if valid for less than:</dt><dd><input type="number" name="MIN_VALID_HOURS" min="0" max="9999" style="width:6em"> hours</dd></dl>
@@ -133,7 +136,12 @@ $cpCsrf = $var['csrf_token'] ?? '';
       $f.find('[name=' + k + ']').attr('placeholder', c[k + '_SET'] ? '(saved - leave blank to keep)' : 'required');
       $('#cp-' + k + '-state').text(c[k + '_SET'] ? 'saved' : 'not set');
     });
-    if (!i) $('#cp-installed').html('<span class="cp-warn">none at ' + esc(c.CERT_BUNDLE) + '</span>');
+    $f.find('[name=CERT_BUNDLE]').attr('placeholder', d.defaultBundle);
+    $('#cp-reserved').toggle(!!d.reservedLeftover).text(d.reservedLeftover
+      ? d.reservedLeftover.path + (d.reservedLeftover.subject ? ' (' + d.reservedLeftover.subject + ')' : '') +
+        ' is reserved for myunraid.net certificates. Delete it in Settings > Management Access to clear Unraid\'s warning.'
+      : '');
+    if (!i) $('#cp-installed').html('<span class="cp-warn">none at ' + esc(d.bundlePath) + '</span>');
     else if (i.error) $('#cp-installed').html('<span class="cp-bad">' + esc(i.error) + '</span>');
     else {
       var cls = i.daysLeft < 7 ? 'cp-bad' : i.daysLeft < 21 ? 'cp-warn' : 'cp-ok';
