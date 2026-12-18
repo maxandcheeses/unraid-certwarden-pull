@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "certwarden-pull">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.01">
+<!ENTITY version   "2026.12.18">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-certwarden-pull/releases/download/v&version;/&name;-&version;-noarch.txz">
@@ -13,7 +13,20 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certificate" min="6.12.0">
 
   <CHANGES>
-###&version;
+###2026.12.18
+- The certificate now goes to /boot/config/ssl/certs/HOSTNAME_unraid_bundle.pem,
+  the file Unraid serves for a user-provided certificate when Use SSL/TLS is
+  Yes. certificate_bundle.pem is reserved for myunraid.net certificates, and
+  Fix Common Problems warned about it. A saved bundle path that still names
+  the old default switches to the new file automatically.
+- Unraid replaces that file with a self-signed certificate unless it covers
+  the server name plus Local TLD (Settings, Management Access). The plugin now
+  checks this and refuses such a certificate instead of installing it. To use
+  a certificate for server.example.com, set Local TLD to example.com.
+- The page and certwarden-pull status point out a leftover non-myunraid.net
+  certificate in certificate_bundle.pem. Delete it under Management Access.
+
+###2026.12.01
 - Initial release of Cert Warden Pull, converted from the cert-pull User
   Script. Pulls this server's certificate from Cert Warden over HTTPS with per-certificate API
   keys, validates it (names, expiry, key match), installs it as the webGUI
