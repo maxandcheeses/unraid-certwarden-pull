@@ -9,7 +9,7 @@ PLUG=/usr/local/emhttp/plugins/$NAME
 CFG=/boot/config/plugins/$NAME/$NAME.cfg
 CRON=/boot/config/plugins/$NAME/$NAME.cron
 BUNDLE=/boot/config/ssl/certs/smoke_bundle.pem   # explicit path: no hostname check
-RESERVED=/boot/config/ssl/certs/certificate_bundle.pem
+DEFAULT=/boot/config/ssl/certs/certificate_bundle.pem
 AUTO=/boot/config/ssl/certs/$(hostname)_unraid_bundle.pem
 PKI=/smoke/pki MOCK=/smoke/mock
 pass=0 fail=0
@@ -132,19 +132,25 @@ web save CW_CA_FILE=$PKI/ca.crt CW_HOST=pinned.certwarden.test CW_IP="$CW_MOCK_I
 web test
 check "pinned IP: OK via --resolve" has "$out" "^OK"
 
-# ---------------------------------------------------------------- default bundle: <hostname>_unraid_bundle.pem
-web save CERT_BUNDLE=$RESERVED
-check "reserved bundle: save refused" has "$out" "reserved by Unraid for myunraid.net"
-sed -i "s|^CERT_BUNDLE=.*|CERT_BUNDLE=\"$RESERVED\"|" "$CFG"   # config saved by an older version
-json=$(php_call GET status)
-check "old default: page uses the hostname bundle" test "$(jq -r .bundlePath <<<"$json")" = "$AUTO"
-cli status
-check "old default: CLI uses the hostname bundle" has "$out" "bundle: $AUTO"
-cp "$BUNDLE" "$RESERVED"
-check "leftover certificate_bundle.pem: page warns" test "$(php_call GET status | jq -r .reservedLeftover.path)" = "$RESERVED"
-cli status
-check "leftover certificate_bundle.pem: CLI warns" has "$out" "reserved for myunraid.net"
+# ---------------------------------------------------------------- default bundle: certificate_bundle.pem
+printf 'NAME="smoke-node"\r\nLOCAL_TLD="lan"\r\n' > /boot/config/ident.cfg   # not covered by the cert: must not matter
+echo self-signed > "$AUTO"
+serve good
+for b in "" "$DEFAULT"; do   # blank, and the path saved explicitly
+  rm -f "$DEFAULT"
+  web save CERT_BUNDLE="$b"
+  check "default bundle (${b:-blank}): save accepted" test "$(jq -r .saved <<<"$json")" = true
+  check "default bundle (${b:-blank}): page shows it" test "$(jq -r .bundlePath <<<"$json")" = "$DEFAULT"
+  cli status
+  check "default bundle (${b:-blank}): CLI shows it" has "$out" "bundle: $DEFAULT"
+  cli run
+  check "default bundle (${b:-blank}): installed ($rc)" test "$(fp "$DEFAULT")" = "$(fp "$PKI/good/cert.pem")"
+done
+check "default bundle: Unraid's self-signed bundle untouched" test "$(cat "$AUTO")" = self-signed
+rm -f "$AUTO"
 
+# ---------------------------------------------------------------- explicit <hostname>_unraid_bundle.pem
+web save CERT_BUNDLE="$AUTO"
 printf 'NAME="smoke-node"\r\nLOCAL_TLD="smoke.test"\r\n' > /boot/config/ident.cfg
 serve good
 cli run
@@ -159,7 +165,7 @@ cat "$d/cert.pem" "$PKI/ca.crt" > "$d/fullchain.pem"
 serve hostcert
 cli run
 check "hostname bundle: wildcard cert installed ($rc)" test "$(fp "$AUTO")" = "$(fp "$d/cert.pem")"
-check "hostname bundle: leftover left alone" test -f "$RESERVED"
+check "hostname bundle: default bundle left alone" test "$(fp "$DEFAULT")" = "$(fp "$PKI/good/cert.pem")"
 
 # ---------------------------------------------------------------- schedule off
 web save SCHEDULE=disabled

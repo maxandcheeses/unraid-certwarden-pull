@@ -26,8 +26,7 @@ $cpCsrf = $var['csrf_token'] ?? '';
 
 <div id="certwarden-pull">
 <div class="cp-section">Status</div>
-<dl><dt>Installed certificate:</dt><dd><span id="cp-installed">loading...</span>
-  <div id="cp-reserved" class="cp-warn" style="display:none"></div></dd></dl>
+<dl><dt>Installed certificate:</dt><dd><span id="cp-installed">loading...</span></dd></dl>
 <dl><dt>Schedule:</dt><dd id="cp-scheduled">-</dd></dl>
 <dl><dt>&nbsp;</dt><dd>
   <input type="button" id="cp-test" value="Test (download + verify only)">
@@ -58,9 +57,7 @@ $cpCsrf = $var['csrf_token'] ?? '';
 
 <div class="cp-section">Install</div>
 <dl><dt>Bundle file:</dt><dd><input type="text" name="CERT_BUNDLE">
-  <span class="cp-help">cert + chain + key are written here. Blank = <i>hostname</i>_unraid_bundle.pem, which Unraid
-  serves when Settings &gt; Management Access &gt; Use SSL/TLS is Yes; the cert must then cover the server
-  name plus Local TLD</span></dd></dl>
+  <span class="cp-help">cert + chain + key are written here. Blank = /boot/config/ssl/certs/certificate_bundle.pem</span></dd></dl>
 <dl><dt>Reload nginx after install:</dt><dd><select name="RELOAD_NGINX">
   <option value="yes">Yes (roll back if the reload fails)</option><option value="no">No</option></select></dd></dl>
 <dl><dt>Reject if valid for less than:</dt><dd><input type="number" name="MIN_VALID_HOURS" min="0" max="9999" style="width:6em"> hours</dd></dl>
@@ -137,10 +134,6 @@ $cpCsrf = $var['csrf_token'] ?? '';
       $('#cp-' + k + '-state').text(c[k + '_SET'] ? 'saved' : 'not set');
     });
     $f.find('[name=CERT_BUNDLE]').attr('placeholder', d.defaultBundle);
-    $('#cp-reserved').toggle(!!d.reservedLeftover).text(d.reservedLeftover
-      ? d.reservedLeftover.path + (d.reservedLeftover.subject ? ' (' + d.reservedLeftover.subject + ')' : '') +
-        ' is reserved for myunraid.net certificates. Delete it in Settings > Management Access to clear Unraid\'s warning.'
-      : '');
     if (!i) $('#cp-installed').html('<span class="cp-warn">none at ' + esc(d.bundlePath) + '</span>');
     else if (i.error) $('#cp-installed').html('<span class="cp-bad">' + esc(i.error) + '</span>');
     else {

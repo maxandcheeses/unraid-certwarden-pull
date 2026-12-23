@@ -21,9 +21,7 @@ LOG_FILE=/var/log/$PLUGIN.log   # shown (and cleared) on the Settings page; entr
 LOG_MAX_LINES=1000
 SSL_CERTS=/boot/config/ssl/certs
 IDENT=/boot/config/ident.cfg
-# Unraid reserves certificate_bundle.pem for myunraid.net certificates. A user-provided webGUI cert goes in
-# <hostname>_unraid_bundle.pem, which rc.nginx serves when "Use SSL/TLS" is Yes.
-RESERVED_BUNDLE=$SSL_CERTS/certificate_bundle.pem
+DEFAULT_BUNDLE=$SSL_CERTS/certificate_bundle.pem   # rc.nginx serves it for the name in the certificate
 
 # Every setting the config file may hold. Only these names are read; the file is parsed, never sourced.
 KEYS="CW_HOST CW_PORT CW_IP CW_PATH CW_CA_FILE NAMES CW_CERT CW_CERT_APIKEY CW_KEY CW_KEY_APIKEY
@@ -32,7 +30,7 @@ KEYS="CW_HOST CW_PORT CW_IP CW_PATH CW_CA_FILE NAMES CW_CERT CW_CERT_APIKEY CW_K
 # Generic defaults only - nothing site-specific. Site values (host, IP, names, keys) have no default.
 CW_HOST="" CW_PORT=4055 CW_IP="" CW_PATH=/certwarden CW_CA_FILE=""
 NAMES="" CW_CERT="" CW_CERT_APIKEY="" CW_KEY="" CW_KEY_APIKEY=""
-MIN_VALID_HOURS=24 CERT_BUNDLE=""   # blank = $SSL_CERTS/<hostname>_unraid_bundle.pem
+MIN_VALID_HOURS=24 CERT_BUNDLE=""   # blank = $DEFAULT_BUNDLE
 RELOAD_NGINX=yes NOTIFY=errors SCHEDULE="disabled"
 
 logq() {  # syslog + the plugin's own log file, no stdout
@@ -60,23 +58,13 @@ read_conf() {
     case " ${KEYS//[$'\n']/ } " in *" $k "*) printf -v "$k" '%s' "$v" ;; esac
   done < "$CONF"
   [ -n "$CW_KEY" ] || CW_KEY=$CW_CERT
-  [ "$CERT_BUNDLE" != "$RESERVED_BUNDLE" ] || CERT_BUNDLE=""   # the old default; Unraid now reserves it
-  BUNDLE_PATH=${CERT_BUNDLE:-$SSL_CERTS/$(hostname)_unraid_bundle.pem}
+  BUNDLE_PATH=${CERT_BUNDLE:-$DEFAULT_BUNDLE}
 }
 
 unraid_mdns() {  # the name rc.nginx requires in <hostname>_unraid_bundle.pem: hostname[.LOCAL_TLD]
   local tld=""
   [ -f "$IDENT" ] && tld=$(grep '^LOCAL_TLD=' "$IDENT" | tail -n 1 | cut -d= -f2- | tr -d '"\r')
   echo "$(hostname)${tld:+.$tld}"
-}
-
-reserved_bundle_note() {  # prints a hint if a non-myunraid.net cert is left in certificate_bundle.pem
-  local cn
-  if [ ! -f "$RESERVED_BUNDLE" ] || [ "$BUNDLE_PATH" = "$RESERVED_BUNDLE" ]; then return 0; fi
-  cn=$(openssl x509 -in "$RESERVED_BUNDLE" -noout -subject -nameopt multiline 2>/dev/null | sed -n 's/^ *commonName *= //p')
-  [[ $cn == *.myunraid.net ]] && return 0
-  echo "note: $RESERVED_BUNDLE (${cn:-unreadable}) is reserved for myunraid.net certificates;" \
-       "delete it in Settings > Management Access to clear Unraid's warning"
 }
 
 conf_missing() {  # prints the required settings that are empty
@@ -167,7 +155,6 @@ cmd_run() {
   local out fp
   if ! out=$(fetch_validate "$TMPDIR_PULL"); then log "ERROR $out"; notify alert "Certificate pull failed" "$out"; exit 1; fi
   fp=$(openssl x509 -in "$TMPDIR_PULL/fullchain.pem" -noout -fingerprint -sha256)
-  reserved_bundle_note | while IFS= read -r l; do logq "$l"; done
   if [ -f "$BUNDLE_PATH" ] && [ "$(openssl x509 -in "$BUNDLE_PATH" -noout -fingerprint -sha256 2>/dev/null)" = "$fp" ]; then
     log "unchanged $NAMES ($fp)"; exit 0
   fi
@@ -200,7 +187,6 @@ cmd_status() {
   echo "  schedule: $SCHEDULE   bundle: $BUNDLE_PATH   reload nginx: $RELOAD_NGINX   notify: $NOTIFY"
   if [ -f "$BUNDLE_PATH" ]; then openssl x509 -in "$BUNDLE_PATH" -noout -subject -issuer -enddate | sed 's/^/  installed: /'
   else echo "  installed: (none)"; fi
-  reserved_bundle_note | sed 's/^/  /'
   return 0
 }
 
