@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "certwarden-pull">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.18">
+<!ENTITY version   "2026.12.23">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-certwarden-pull/releases/download/v&version;/&name;-&version;-noarch.txz">
@@ -13,6 +13,17 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certificate" min="6.12.0">
 
   <CHANGES>
+###2026.12.23
+- The certificate goes to /boot/config/ssl/certs/certificate_bundle.pem by
+  default again. 2026.12.18 moved it to HOSTNAME_unraid_bundle.pem and then
+  refused every certificate that did not cover the server name plus Local TLD,
+  so pulls that used to work failed. Unraid's own self-signed certificate is
+  left alone.
+- The page and certwarden-pull status no longer ask you to delete
+  certificate_bundle.pem.
+- HOSTNAME_unraid_bundle.pem can still be set as the Bundle file. The server
+  name check applies only then.
+
 ###2026.12.18
 - The certificate now goes to /boot/config/ssl/certs/HOSTNAME_unraid_bundle.pem,
   the file Unraid serves for a user-provided certificate when Use SSL/TLS is
