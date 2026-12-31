@@ -1,5 +1,7 @@
 # Cert Warden Pull (Unraid plugin: `certwarden-pull`)
 
+<img src="icon.svg" alt="certwarden-pull icon" width="96">
+
 Pulls this server's TLS certificate from [Cert Warden](https://www.certwarden.com/) and installs it as
 the Unraid webGUI certificate. Converted from the `cert-pull` User Script.
 
