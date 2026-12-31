@@ -4,7 +4,7 @@
 set -euo pipefail
 
 NAME="certwarden-pull"
-VERSION="2026.12.23"
+VERSION="2026.12.31"
 PKG="${NAME}-${VERSION}-noarch.txz"
 SRC="source/${NAME}"
 PLG="${NAME}.plg"

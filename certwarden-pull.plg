@@ -3,16 +3,21 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "certwarden-pull">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.23">
+<!ENTITY version   "2026.12.31">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-certwarden-pull/releases/download/v&version;/&name;-&version;-noarch.txz">
 <!ENTITY pkgMD5    "2f76d991552454ce8b5def4a8452815d">
 ]>
 
-<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certificate" min="6.12.0">
+<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certwarden-pull.png" min="6.12.0">
 
   <CHANGES>
+###2026.12.31
+- New icon, shared with the other certwarden-pull projects. It replaces the
+  built-in certificate symbol under Settings, on the plugin's own page and on
+  the Plugins page.
+
 ###2026.12.23
 - The certificate goes to /boot/config/ssl/certs/certificate_bundle.pem by
   default again. 2026.12.18 moved it to HOSTNAME_unraid_bundle.pem and then

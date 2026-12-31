@@ -1,6 +1,7 @@
 Menu="Utilities"
 Title="Cert Warden Pull"
-Icon="certificate"
+Icon="certwarden-pull.png"
+Tag="certwarden-pull.png"
 Markdown="false"
 ---
 <?php

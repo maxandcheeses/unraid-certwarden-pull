@@ -61,8 +61,9 @@ true and none.
 - Keep all CSS scoped under `#certwarden-pull`, and JS inside the page's IIFE. The page shares the DOM with the
   rest of the webGUI.
 - The page has `Markdown="false"`. Keep it.
-- Page icons: `Icon="certificate"` (Font Awesome name). The `.plg` uses `icon="certificate"` too. Unraid's
-  `ShowPlugins.php` handles non-`.png` icon names, but nobody has checked how it looks on the Plugins page yet.
+- Icon: `certwarden-pull.png` (made from `icon.svg`), shipped twice because Unraid looks in two folders:
+  `images/` for the page's `Icon` (Settings tile) and the `.plg`'s `icon` (Plugins page), `icons/` for the page's
+  `Tag` (page header). Keep the two copies the same.
 
 ### The .plg must stay valid XML
 `build.sh` checks this and fails if it isn't. Never write a literal `<` or `&` in CHANGES text. In inline
