@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "certwarden-pull">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.31">
+<!ENTITY version   "2026.12.31.1">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-certwarden-pull/main/certwarden-pull.plg">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-certwarden-pull/releases/download/v&version;/&name;-&version;-noarch.txz">
@@ -13,6 +13,10 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/CertWardenPull" icon="certwarden-pull.png" min="6.12.0">
 
   <CHANGES>
+###2026.12.31.1
+- The icon is now black and white, to match Unraid. It shows on both light
+  and dark themes.
+
 ###2026.12.31
 - New icon, shared with the other certwarden-pull projects. It replaces the
   built-in certificate symbol under Settings, on the plugin's own page and on
